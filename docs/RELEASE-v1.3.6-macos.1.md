@@ -7,7 +7,7 @@
 - `Zayu-Desktop-1.3.6-macos-arm64-experimental.dmg`：Apple Silicon 安装包，自带 Java 运行时。
 - `Zayu-Desktop-1.3.6-macos-source.zip`：本次发布的对应源码。
 - `SHA256SUMS.txt`：DMG 与源码包的 SHA-256 清单。
-- `macOS安装与验证说明.md`、`verification.json`：安装方法与本地验证记录。
+- `macOS-installation-and-verification.md`（中文安装说明）、`verification.json`：安装方法与本地验证记录。
 
 打开 DMG，将应用拖入 Applications 后启动。构建及验证系统为 macOS 14.6.1；Intel Mac 与 macOS 12/13 未实测。本地 ad hoc 签名检查通过，未取得 Developer ID 签名或 Apple 公证。
 
