@@ -209,7 +209,8 @@ fun DownloadEngineScreen(
             val path = withContext(Dispatchers.IO) {
                 DesktopActions.pickFile(
                     filters = listOf(
-                        "Gopeed 内核 (*.zip;*.exe)" to "*.zip;*.exe",
+                        (if (FfplayManager.isWindows()) "Gopeed 内核 (*.zip;*.exe)" to "*.zip;*.exe"
+                        else "Gopeed 内核 (*.zip;gopeed)" to "*.zip;gopeed"),
                         "所有文件 (*.*)" to "*.*"
                     )
                 )
@@ -391,7 +392,7 @@ fun DownloadEngineScreen(
                             kernelVersion?.let { append(" · 核心版本 $it") }
                         }
                     } else {
-                        "未导入（需要官方 windows 版内核）"
+                        "未导入（需要官方 ${GopeedEngine.platformName()} 版内核）"
                     }
                 )
                 Spacer(Modifier.height(6.dp))
@@ -417,7 +418,7 @@ fun DownloadEngineScreen(
                     ) {
                         Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("导入本地内核（.zip / .exe）")
+                        Text(if (FfplayManager.isWindows()) "导入本地内核（.zip / .exe）" else "导入本地内核（.zip / gopeed）")
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -603,7 +604,13 @@ fun DownloadEngineScreen(
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    KeyValueRow("FFplay 状态", ffplayPath ?: "未检测到（可下载 FFmpeg 精简版，约 50–90MB）")
+                    KeyValueRow("FFplay 状态", ffplayPath ?: if (FfplayManager.canAutoDownload())
+                        "未检测到（可下载 FFmpeg 精简版，约 50–90MB）" else "未检测到，请安装当前系统的 FFmpeg")
+                    if (!FfplayManager.canAutoDownload()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(FfplayManager.installHelp(), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
 
                     Spacer(Modifier.height(14.dp))
                     if (ffmpegDownloading) {
@@ -639,10 +646,17 @@ fun DownloadEngineScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Button(onClick = { downloadFfmpeg() }, modifier = Modifier.weight(1f)) {
+                            Button(onClick = {
+                                if (FfplayManager.canAutoDownload()) downloadFfmpeg() else {
+                                    ffplayPath = FfplayManager.locate(forceRefresh = true)?.absolutePath
+                                    FfplayManager.locateFfmpeg(forceRefresh = true)
+                                    ffmpegPrivate = FfplayManager.hasPrivateInstall()
+                                    SnackbarController.show(if (ffplayPath != null) "FFplay 已就绪" else "尚未检测到 FFplay")
+                                }
+                            }, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Outlined.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (ffplayPath == null) "下载 FFmpeg 精简版" else "重新下载 / 更新 FFmpeg")
+                                Text(if (!FfplayManager.canAutoDownload()) "重新检测 FFmpeg" else if (ffplayPath == null) "下载 FFmpeg 精简版" else "重新下载 / 更新 FFmpeg")
                             }
                             // 只有「本应用下载过」才给卸载：系统 PATH / 常见目录里的 FFmpeg 不归我们管
                             if (ffmpegPrivate) {
@@ -787,7 +801,7 @@ fun DownloadEngineScreen(
                     ) {
                         Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("导入本地内核（.zip / .exe）")
+                        Text(if (FfplayManager.isWindows()) "导入本地内核（.zip / .exe）" else "导入本地内核（.zip / gopeed）")
                     }
                 }
             },

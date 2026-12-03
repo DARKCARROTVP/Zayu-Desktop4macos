@@ -107,7 +107,7 @@ fun main(args: Array<String>) {
     //   但一个文字都不渲染」，这类设备由 [RenderApiChooser] 自动退到 SOFTWARE。
     //   必须在创建任何窗口 / Skiko 初始化之前设置；环境变量 ZAYUPC_RENDER_API 优先级更高。
     var softwareRendering = false
-    if (osName.contains("win")) {
+    if (osName.startsWith("windows")) {
         val renderApi = System.getenv("ZAYUPC_RENDER_API")?.takeIf { it.isNotBlank() }
             ?: RenderApiChooser.chooseWindows()
         com.zayu.app.util.Log.i("Zayu-Render", "渲染后端：$renderApi")
@@ -286,8 +286,8 @@ fun main(args: Array<String>) {
             //   上一次为了"顶部窗框不要透明"把它改成 false，直接导致桌面端没有液态玻璃。
             //   正确解法：窗口保持透明（玻璃链路通），由**标题栏自己铺不透明底**解决"透出背后窗口"——
             //   见下方 Column 顶部 WindowDraggableArea 的 background。
-            undecorated = true,
-            transparent = true,
+            undecorated = !isMac,
+            transparent = !isMac,
             resizable = true,
         ) {
             // 最大化边界：无边框窗口最大化默认盖住任务栏，用工作区约束
@@ -336,7 +336,7 @@ fun main(args: Array<String>) {
                 // 预热抖音解析用的隐藏浏览器：实测单次解析耗时几乎全在 Chromium
                 // 冷启动与 acrawler 挑战上（诊断日志 1.8~9.4s），提前把浏览器与站点
                 // Cookie 热起来，用户真正粘贴链接时即可省掉这段冷启动。
-                HeadlessWebView.prewarm("https://www.douyin.com/")
+                if (!isMac) HeadlessWebView.prewarm("https://www.douyin.com/")
             }
             // 液态玻璃：启用 DWM 系统背板（Win11 亚克力 / Win10 blur-behind 回落）。
             // 窗口 transparent = true 是前提，否则背板被不透明客户区盖住。
@@ -349,6 +349,7 @@ fun main(args: Array<String>) {
                 TrayManager.loadTrayIcon()?.let { icon ->
                     TrayManager.install(
                         image = icon,
+                        onExit = { saveWindowPosition(mainWindow); exitApplication() },
                         onLeftClick = { DesktopActions.bringWindowToFront(mainWindow) },
                         onRightClick = { x, y ->
                             val cmd = Win32PopupMenu.show(
@@ -385,7 +386,7 @@ fun main(args: Array<String>) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         // ---- 自绘标题栏：拖拽移动 / 双击最大化 / 最小化·最大化·关闭 ----
                         // WindowDraggableArea 是 WindowScope 扩展，必须在 Window 内容 lambda 里调用
-                        WindowDraggableArea(
+                        if (!isMac) WindowDraggableArea(
                             // 标题栏单独铺不透明底：这里是"窗框"的位置，透出背后窗口会像一条异色横带，
                             // 所以它必须是实色；内容区才交给 DWM 玻璃。
                             modifier = Modifier
@@ -425,7 +426,7 @@ fun main(args: Array<String>) {
                         )
                     }
                     // ---- 边缘缩放手柄（未最大化时才有意义） ----
-                    if (!maximized) {
+                    if (!isMac && !maximized) {
                         ResizeHandles(frame = mainWindow)
                     }
                 }

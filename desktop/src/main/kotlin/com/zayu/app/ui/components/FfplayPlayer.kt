@@ -186,7 +186,8 @@ private fun FfplayStage(
                 }
 
                 else -> Text(
-                    text = controller.statusText,
+                    text = if (FfplayManager.isWindows()) controller.statusText else
+                        "视频在 FFplay 独立窗口播放；在该窗口按 P 暂停、M 静音、F 全屏。",
                     color = Color(0xFF9E9E9E),
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -231,7 +232,7 @@ private fun FfplayControls(
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { controller.togglePlayPause() }) {
+            IconButton(onClick = { controller.togglePlayPause() }, enabled = FfplayManager.isWindows()) {
                 Icon(
                     imageVector = if (controller.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (controller.playing) "暂停" else "播放",
@@ -262,14 +263,14 @@ private fun FfplayControls(
                 style = MaterialTheme.typography.labelMedium
             )
             Spacer(Modifier.width(4.dp))
-            IconButton(onClick = { controller.toggleMute() }) {
+            IconButton(onClick = { controller.toggleMute() }, enabled = FfplayManager.isWindows()) {
                 Icon(
                     imageVector = if (controller.muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                     contentDescription = if (controller.muted) "取消静音" else "静音",
                     tint = Color.White
                 )
             }
-            IconButton(onClick = onToggleFullscreen) {
+            IconButton(onClick = onToggleFullscreen, enabled = FfplayManager.isWindows()) {
                 Icon(
                     imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                     contentDescription = if (fullscreen) "退出全屏" else "全屏",
@@ -314,8 +315,9 @@ private fun FfplayUnavailablePanel(onInstalled: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "在线预览（边下边播）需要 ffplay。可一键下载 FFmpeg 精简版到本应用私有目录，" +
-                "不会改动系统环境变量。",
+            text = if (FfplayManager.canAutoDownload())
+                "在线预览（边下边播）需要 ffplay。可一键下载 FFmpeg 精简版到本应用私有目录，不会改动系统环境变量。"
+                else FfplayManager.installHelp(),
             color = Color(0xFF9E9E9E),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center
@@ -344,6 +346,11 @@ private fun FfplayUnavailablePanel(onInstalled: () -> Unit) {
             TextButton(onClick = { job?.cancel() }) { Text("取消下载") }
         } else {
             Button(onClick = {
+                if (!FfplayManager.canAutoDownload()) {
+                    if (FfplayManager.locate(forceRefresh = true) != null) onInstalled()
+                    else message = "尚未检测到 FFplay，请先完成安装。"
+                    return@Button
+                }
                 message = null
                 downloading = true
                 read = 0L
@@ -364,7 +371,7 @@ private fun FfplayUnavailablePanel(onInstalled: () -> Unit) {
                         downloading = false
                     }
                 }
-            }) { Text("下载 FFmpeg 精简版") }
+            }) { Text(if (FfplayManager.canAutoDownload()) "下载 FFmpeg 精简版" else "重新检测") }
         }
         message?.let {
             Spacer(Modifier.height(8.dp))
@@ -376,7 +383,8 @@ private fun FfplayUnavailablePanel(onInstalled: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "也可以自行安装 FFmpeg（或把 ffplay.exe 所在目录加入 PATH）后重新打开预览。",
+            text = if (FfplayManager.isWindows()) "也可以自行安装 FFmpeg（或把 ffplay.exe 所在目录加入 PATH）后重新打开预览。"
+                else "macOS 上视频在 FFplay 独立窗口播放；可在该窗口按 P 暂停、M 静音、F 全屏。",
             color = Color(0xFF6E6E6E),
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center

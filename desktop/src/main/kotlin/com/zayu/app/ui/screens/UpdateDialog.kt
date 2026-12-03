@@ -59,8 +59,9 @@ fun UpdateDialog(
      */
     mandatory: Boolean = false
 ) {
-    val exeAsset = release.assets.firstOrNull { it.name.endsWith(".exe", true) }
-    val zipAsset = release.assets.firstOrNull { it.name.endsWith(".zip", true) }
+    val compatibleAssets = UpdateChecker.compatibleAssets(release.assets)
+    val exeAsset = compatibleAssets.firstOrNull { it.name.endsWith(".exe", true) || it.name.endsWith(".dmg", true) }
+    val zipAsset = compatibleAssets.firstOrNull { it.name.endsWith(".zip", true) }
     // 说明里的图片复用 README 的自研加载器（无 Coil，走 GitHubMirror 统一镜像加速）
     GitHubMarkdownImageTransformer.mirrorPrefix = GitHubMirror.activePrefix()
     // 紧凑字号：与 README 共用同一份排版（见 ui/theme/Type.kt）
@@ -188,7 +189,7 @@ fun UpdateDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("下载安装版 (.exe)")
+                            Text(if (exeAsset.name.endsWith(".dmg", true)) "下载 macOS 安装包 (.dmg)" else "下载安装版 (.exe)")
                         }
                     }
                     if (onDownloadMirrorAsset != null) {
@@ -228,7 +229,7 @@ fun UpdateDialog(
                 }
                 if (exeAsset == null && zipAsset == null) {
                     Text(
-                        text = "该版本未提供安装包",
+                        text = "该版本未提供适用于当前系统和架构的安装包",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

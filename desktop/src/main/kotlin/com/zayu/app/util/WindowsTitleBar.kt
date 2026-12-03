@@ -52,7 +52,7 @@ object WindowsTitleBar {
     }
 
     val isWindows: Boolean by lazy {
-        System.getProperty("os.name", "").lowercase().contains("win")
+        System.getProperty("os.name", "").lowercase().startsWith("windows")
     }
 
     /** 当前期望的深色状态（之后新开的窗口在显示事件里自动套用） */

@@ -53,7 +53,7 @@ object Win32PopupMenu {
     }
 
     private val lib: User32Lib? by lazy {
-        if (!System.getProperty("os.name", "").lowercase().contains("win")) null
+        if (!System.getProperty("os.name", "").lowercase().startsWith("windows")) null
         else runCatching { Native.load("user32", User32Lib::class.java) }.getOrNull()
     }
 

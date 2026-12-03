@@ -65,6 +65,14 @@ object JcefHolder {
                     killStaleJcefHelpers()
                     recoverFromAbnormalExit()
                     val builder = CefAppBuilder()
+                    builder.setAppHandler(object : me.friwi.jcefmaven.MavenCefAppHandlerAdapter() {
+                        override fun onBeforeTerminate(): Boolean {
+                            // Let the JVM run the app's database/engine shutdown hooks.
+                            // CEF's default Cmd+Q path shuts down only Chromium and can block AWT.
+                            Thread({ kotlin.system.exitProcess(0) }, "Zayu-Quit").start()
+                            return true
+                        }
+                    })
                     val installDir = File(AppContext.cacheDir, "jcef-bundle")
                     builder.setInstallDir(installDir)
                     // 发布包带的是 app\jcef-natives.tar.gz（不含原生 jar）：
@@ -84,6 +92,12 @@ object JcefHolder {
                     settings.log_file = File(AppContext.filesDir, "jcef.log").absolutePath
                     settings.log_severity = org.cef.CefSettings.LogSeverity.LOGSEVERITY_WARNING
                     cefApp = builder.build()
+                    if (System.getProperty("os.name", "").contains("mac", true)) {
+                        // build() loads JNI; createClient() actually initializes CEF/AppKit.
+                        // Do this before Compose creates its first window, so Chromium cannot
+                        // replace AppKit event handling after text input is already attached.
+                        cefApp!!.createClient().dispose()
+                    }
                     browserReady = true
                     initFailure = null
                     markRunning()
@@ -128,13 +142,17 @@ object JcefHolder {
     private fun killStaleJcefHelpers() {
         runCatching {
             val bundleDir = File(AppContext.cacheDir, "jcef-bundle")
-                .canonicalPath.lowercase().replace('/', '\\')
-            ProcessHandle.allProcesses().forEach { ph ->
-                runCatching {
-                    val cmd = ph.info().command().orElse("").lowercase().replace('/', '\\')
-                    if (cmd.startsWith(bundleDir)) {
-                        Log.w(TAG, "kill stale jcef helper pid=${ph.pid()}: $cmd")
-                        ph.destroyForcibly()
+                .canonicalFile.toPath()
+            ProcessHandle.allProcesses().use { processes ->
+                processes.forEach { ph ->
+                    runCatching {
+                        val cmd = ph.info().command().orElse("")
+                        if (cmd.isNotEmpty() && ph.pid() != ProcessHandle.current().pid() &&
+                            File(cmd).canonicalFile.toPath().startsWith(bundleDir)
+                        ) {
+                            Log.w(TAG, "kill stale jcef helper pid=${ph.pid()}: $cmd")
+                            ph.destroyForcibly()
+                        }
                     }
                 }
             }

@@ -80,5 +80,5 @@ object DarkMode {
             .onFailure { Log.w(TAG, "apply dark=$dark failed: ${it.message}") }
     }
 
-    private fun isWindows() = System.getProperty("os.name", "").lowercase().contains("win")
+    private fun isWindows() = System.getProperty("os.name", "").lowercase().startsWith("windows")
 }

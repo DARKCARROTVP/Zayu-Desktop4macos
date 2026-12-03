@@ -6,6 +6,23 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val hostOs = System.getProperty("os.name").lowercase()
+val hostIsWindows = hostOs.startsWith("windows")
+val hostIsMac = hostOs.contains("mac")
+val hostIsArm = System.getProperty("os.arch").lowercase() in setOf("aarch64", "arm64")
+val javafxPlatform = when {
+    hostIsWindows -> "win"
+    hostIsMac && hostIsArm -> "mac-aarch64"
+    hostIsMac -> "mac"
+    hostIsArm -> "linux-aarch64"
+    else -> "linux"
+}
+val jcefPlatform = when {
+    hostIsWindows -> "windows-${if (hostIsArm) "arm64" else "amd64"}"
+    hostIsMac -> "macosx-${if (hostIsArm) "arm64" else "amd64"}"
+    else -> "linux-${if (hostIsArm) "arm64" else "amd64"}"
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
@@ -26,21 +43,23 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
 
     // Room -> 纯 JDBC SQLite
-    // ★ 用裁剪后的本地 jar：官方包 13.6 MB，含六个平台的原生库，本项目只跑 Windows。
-    //   只保留 org/sqlite/native/Windows（x86/x86_64/arm/arm64），其余代码与 META-INF 原样保留。
-    implementation(files("libs/sqlite-jdbc-3.47.1.0-win.jar"))
+    // Windows 沿用裁剪包；macOS/Linux 使用官方跨平台包以包含对应原生库。
+    if (hostIsWindows) {
+        implementation(files("libs/sqlite-jdbc-3.47.1.0-win.jar"))
+    } else {
+        implementation("org.xerial:sqlite-jdbc:3.47.1.0")
+    }
     // Android 内置 org.json 的 JVM 等价物
     implementation("org.json:json:20240303")
     // 主题种子色（material-color-utilities 无公开仓库坐标；从 material 1.14.0 AAR 解包 classes.jar 本地引入）
     implementation(files("libs/material-color-utilities-1.0.0.jar"))
 
     // JavaFX MediaView 播放器（M6）：JFXPanel 经 SwingPanel 嵌入 Compose。
-    // 版本跟随 jvmToolchain(17)；发布目标只有 Windows，直接用 :win classifier（jar 内含原生库，
-    // 首次运行由 JavaFX 自动解到用户目录缓存，jpackage 无需额外处理）
-    implementation("org.openjfx:javafx-base:17.0.13:win")
-    implementation("org.openjfx:javafx-graphics:17.0.13:win")
-    implementation("org.openjfx:javafx-media:17.0.13:win")
-    implementation("org.openjfx:javafx-swing:17.0.13:win")
+    // 版本跟随 jvmToolchain(17)，原生库 classifier 必须匹配构建主机架构。
+    implementation("org.openjfx:javafx-base:17.0.13:$javafxPlatform")
+    implementation("org.openjfx:javafx-graphics:17.0.13:$javafxPlatform")
+    implementation("org.openjfx:javafx-media:17.0.13:$javafxPlatform")
+    implementation("org.openjfx:javafx-swing:17.0.13:$javafxPlatform")
 
     // GFM Markdown 渲染（README / 更新说明）。注意：必须停留在 0.33.x ——
     // 0.34.0 起改用 Compose 1.8+ 的 BasicText 签名（含 TextAutoSize），与项目锁定的
@@ -71,7 +90,7 @@ dependencies {
     //   发布包不随带这个 120MB 的 jar，改由打包脚本用 JcefNativesPacker 重打成
     //   app\jcef-natives.tar.gz（裁剪语言包），首次使用时由 JcefNativesInstaller 解开。
     //   见 portable-package.ps1 [2c/5] 与 ui/jcef/JcefNativesInstaller.kt。
-    implementation("me.friwi:jcef-natives-windows-amd64:jcef-1770317+cef-132.3.1+g144febe+chromium-132.0.6834.83")
+    runtimeOnly("me.friwi:jcef-natives-$jcefPlatform:jcef-1770317+cef-132.3.1+g144febe+chromium-132.0.6834.83")
 
     // tar.gz 读写：CEF 原生库发布包（打包期重打成 gzip，运行期自解包）
     // jcefmaven 已传递引入 commons-compress，这里显式声明版本以保证稳定
@@ -138,6 +157,8 @@ tasks.named<ProcessResources>("processResources") {
 
 tasks.withType<Test> {
     useJUnit()
+    environment("ZAYU_DESKTOP_DATA_DIR", layout.buildDirectory.dir("test-data").get().asFile.absolutePath)
+    systemProperty("user.home", layout.buildDirectory.dir("test-home").get().asFile.absolutePath)
     jvmArgs("-Dfile.encoding=UTF-8", "-Dsun.jnu.encoding=UTF-8")
 }
 
@@ -203,6 +224,7 @@ fun findMsvcVcvars(): File? {
 }
 
 val compileDarkMode by tasks.registering(Exec::class) {
+    onlyIf { hostIsWindows }
     val vcvars = findMsvcVcvars()
     // 本机没有 MSVC / MinGW 时直接跳过：darkmode.dll 是暗色托盘菜单的可选增强，
     // 缺失时应用自动降级（DarkMode.kt 已兜底），不能因为它挡住打包。
@@ -242,14 +264,16 @@ val compileDarkMode by tasks.registering(Exec::class) {
 tasks.withType<JavaExec> {
     dependsOn(compileDarkMode)
     val jvmBin = File(System.getProperty("java.home"), "bin").absolutePath
-    systemProperty("java.library.path", "${nativeOutDir.absolutePath};$jvmBin")
+    if (hostIsWindows) {
+        systemProperty("java.library.path", "${nativeOutDir.absolutePath}${File.pathSeparator}$jvmBin")
+    }
 }
 
 // 收集运行时依赖 jar 路径（供便携版 app-image 打包）
 tasks.register("printRuntimeClasspath") {
     doLast {
         val cp = configurations.runtimeClasspath.get().files
-            .joinToString(";") { it.absolutePath }
+            .joinToString(File.pathSeparator) { it.absolutePath }
         println("RUNTIME_CP=$cp")
     }
 }
@@ -271,13 +295,32 @@ tasks.register<Sync>("exportJcefNatives") {
 compose.desktop {
     application {
         mainClass = "com.zayu.app.MainKt"
+        jvmArgs("-Dfile.encoding=UTF-8")
+        if (hostIsMac) {
+            jvmArgs(
+                "--add-opens=java.desktop/sun.awt=ALL-UNNAMED",
+                "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED",
+                "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED"
+            )
+        }
         nativeDistributions {
-            targetFormats(TargetFormat.Exe)
+            targetFormats(TargetFormat.Exe, TargetFormat.Dmg)
+            macOS {
+                bundleID = "io.github.bingyan001.zayu-desktop"
+                iconFile.set(project.file("src/main/resources/Zayu-Desktop.icns"))
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSHighResolutionCapable</key><true/>
+                        <key>NSRequiresAquaSystemAppearance</key><false/>
+                        <key>LSMinimumSystemVersion</key><string>12.0</string>
+                    """.trimIndent()
+                }
+            }
             // sqlite-jdbc 通过反射加载 java.sql.Driver，jlink 自动检测不到，必须显式声明；
             // jdk.httpserver 是视频预览的本地回环代理（com.sun.net.httpserver），
             // jdk.unsupported.desktop 是 JavaFX 与 Swing 互操作（JFXPanel 里的 jdk.swing.interop）——
             // 两者 jdeps 都探测不到，漏了它们安装包里的预览会一律失败（无法预览 / 播放器初始化失败）
-            modules("java.sql", "java.naming", "jdk.httpserver", "jdk.unsupported.desktop")
+            modules("java.sql", "java.naming", "jdk.httpserver", "jdk.unsupported.desktop", "jdk.crypto.ec", "java.management")
             // 每用户安装（%LOCALAPPDATA%\Programs），无需管理员权限
             windows {
                 perUserInstall = true

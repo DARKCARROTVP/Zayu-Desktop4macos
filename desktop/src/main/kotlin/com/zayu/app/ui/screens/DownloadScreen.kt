@@ -425,6 +425,7 @@ private fun DownloadBatchBar(
             modifier = Modifier.toggleable(
                 value = shutdownWhenDone,
                 role = Role.Switch,
+                enabled = com.zayu.app.util.WindowsTitleBar.isWindows,
                 onValueChange = onShutdownToggle
             ),
             verticalAlignment = Alignment.CenterVertically
@@ -437,7 +438,7 @@ private fun DownloadBatchBar(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "完成后关机",
+                text = if (com.zayu.app.util.WindowsTitleBar.isWindows) "完成后关机" else "完成后关机（Windows）",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (shutdownWhenDone) onTint else offTint
             )

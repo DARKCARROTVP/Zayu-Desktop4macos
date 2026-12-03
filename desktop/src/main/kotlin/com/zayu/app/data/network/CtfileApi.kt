@@ -95,6 +95,7 @@ class CtfileApi(
     fun parseShareId(url: String): String? {
         val uri = runCatching { URI(url) }.getOrNull() ?: return null
         if (uri.scheme?.lowercase() !in listOf("http", "https") || uri.host.isNullOrEmpty()) return null
+        if (!isCtfileHost(uri.host)) return null
         // fragment 里可能藏一条路由（SPA 常见 #/f/xxx?p=yyy），它的优先级更高
         val fragment = uri.fragment.orEmpty()
         val route = if (fragment.startsWith("/") || fragment.startsWith("?")) {

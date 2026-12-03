@@ -1,0 +1,195 @@
+{
+  "upstream": "https://github.com/BingYan001/Zayu-Desktop",
+  "tag": "v1.3.6",
+  "commit": "2f60ec51566fbb53fcae743c1628d3718b4c3ec1",
+  "architecture": "arm64",
+  "testedOS": "macOS 14.6.1",
+  "distributionStatus": "experimental",
+  "signing": "ad hoc; no Developer ID; not notarized",
+  "testSuites": [
+    {
+      "name": "com.zayu.app.data.db.SecureAccountDaosTest",
+      "tests": "1",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.ChunkDownloaderDirectTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.DirectPartManifestTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.DownloadCacheMaintenanceTest",
+      "tests": "11",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.DownloadGroupingTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.DownloadListLayoutTest",
+      "tests": "5",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.DownloadManagerDirectIntegrationTest",
+      "tests": "9",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.DownloadPathPolicyTest",
+      "tests": "5",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.DownloadSaverTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.ElasticAllocatorTest",
+      "tests": "5",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.HlsRequestPolicyTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.download.HttpRangePolicyTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.network.ShareLinkParserTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.network.StarSeaApiTest",
+      "tests": "4",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.network.VideoLinkParserTest",
+      "tests": "5",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.network.XunleiWebCredentialTest",
+      "tests": "11",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.security.DbKeyStoreTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.storage.StorageMigratorTest",
+      "tests": "4",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.data.update.UpdatePlatformTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.ui.login.XunleiVerificationPolicyTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.ui.viewmodel.BaiduCloudDownloadHeadersTest",
+      "tests": "1",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.zayu.app.util.LogRedactorTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    }
+  ],
+  "limitations": [
+    "DMG copy keyboard automation intermittently failed; independent Java probe also failed",
+    "No private netdisk account login or 15-platform end-to-end verification",
+    "No media preview, muxing, public BT/magnet/ed2k verification"
+  ],
+  "totals": {
+    "tests": 88,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "gopeed": {
+    "engineVersion": "2.0.0",
+    "status": "done",
+    "bytes": 1048576,
+    "sha256": "fbbab289f7f94b25736c58be46a994c441fd02552cc6022352e3d86d2fab7c83",
+    "matches": true
+  },
+  "dmgSHA256": "738cda2fb5b4d0d282772810440673449e6082011c6139d90f0505e603f35a99",
+  "imageLayout": [
+    "Zayu-Desktop.app",
+    "Applications -> /Applications",
+    "安装说明.md",
+    "LICENSE"
+  ],
+  "imageChecksumVerified": true,
+  "signatureVerification": "codesign --verify --deep --strict passed on the final mounted app",
+  "imageApplicationsLinkVerified": true,
+  "finalImageCopyLaunchVerified": true,
+  "sourceArchiveChecksum": "See the SHA256SUMS.txt release asset."
+}

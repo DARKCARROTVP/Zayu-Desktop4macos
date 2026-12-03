@@ -7,6 +7,8 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 /**
  * JCEF 原生库的「首次使用自解包」。
@@ -48,7 +50,8 @@ object JcefNativesInstaller {
      */
     fun ensureInstalled(installDir: File): Boolean {
         val archive = findArchive() ?: return false
-        val stamp = "${archive.length()}-${archive.lastModified()}"
+        // v2 also preserves Unix executable bits and framework symlinks.
+        val stamp = "v2-${archive.length()}-${archive.lastModified()}"
         if (isReady(installDir, stamp)) return true
         return try {
             extract(archive, installDir, stamp)
@@ -74,12 +77,22 @@ object JcefNativesInstaller {
         if (lines.isEmpty()) return false
         for (line in lines) {
             if (line.isBlank()) continue
+            if (line.startsWith("L\t")) {
+                val fields = line.split('\t', limit = 3)
+                if (fields.size != 3) return false
+                val link = File(installDir, fields[1]).toPath()
+                if (!Files.isSymbolicLink(link) ||
+                    runCatching { Files.readSymbolicLink(link).toString() }.getOrNull() != fields[2]
+                ) return false
+                continue
+            }
             val tab = line.indexOf('\t')
             if (tab <= 0) return false
             val rel = line.substring(0, tab)
-            val size = line.substring(tab + 1).toLongOrNull() ?: return false
+            val fields = line.substring(tab + 1).split('\t', limit = 2)
+            val size = fields[0].toLongOrNull() ?: return false
             val f = File(installDir, rel)
-            if (!f.isFile || f.length() != size) {
+            if (!f.isFile || f.length() != size || (fields.getOrNull(1) == "x" && !f.canExecute())) {
                 Log.w(TAG, "CEF natives 清单不符，将重新解包: $rel")
                 return false
             }
@@ -99,7 +112,18 @@ object JcefNativesInstaller {
             .filter { it.isNotBlank() }
             .forEach { candidates += File(it, ARCHIVE_NAME) }
         System.getProperty("jpackage.app-path")?.let { p ->
-            File(p).parentFile?.let { candidates += File(it, "app/$ARCHIVE_NAME") }
+            File(p).parentFile?.let { executableDir ->
+                candidates += File(executableDir, "app/$ARCHIVE_NAME")
+                // macOS: Contents/MacOS/<launcher> and Contents/app/<jars>.
+                executableDir.parentFile?.let { contents ->
+                    candidates += File(contents, "app/$ARCHIVE_NAME")
+                    candidates += File(contents, "Resources/$ARCHIVE_NAME")
+                }
+            }
+        }
+        runCatching {
+            val codeSource = File(JcefNativesInstaller::class.java.protectionDomain.codeSource.location.toURI())
+            candidates += File(if (codeSource.isFile) codeSource.parentFile else codeSource, ARCHIVE_NAME)
         }
         candidates += File(System.getProperty("user.dir") ?: ".", "app/$ARCHIVE_NAME")
         candidates += File(System.getProperty("user.dir") ?: ".", ARCHIVE_NAME)
@@ -122,6 +146,8 @@ object JcefNativesInstaller {
         if (!temp.mkdirs() && !temp.isDirectory) error("无法创建临时解包目录: ${temp.absolutePath}")
         val root = temp.canonicalFile
         val manifest = StringBuilder()
+        // Install links last, so archive entries cannot write through a symlink.
+        val links = mutableListOf<Triple<String, String, Boolean>>()
         GzipCompressorInputStream(BufferedInputStream(FileInputStream(archive), BUFFER_SIZE)).use { gz ->
             TarArchiveInputStream(gz).use { tar ->
                 var written = 0L
@@ -138,12 +164,48 @@ object JcefNativesInstaller {
                         target.mkdirs()
                         continue
                     }
+                    if (entry.isSymbolicLink || entry.isLink) {
+                        links += Triple(name, entry.linkName, entry.isSymbolicLink)
+                        continue
+                    }
+                    require(entry.isFile) { "不支持的 CEF 压缩条目: $name" }
                     target.parentFile?.mkdirs()
                     val copied = FileOutputStream(target).use { out -> tar.copyTo(out, BUFFER_SIZE) }
+                    val executable = entry.mode and 0b001001001 != 0
+                    if (executable && !target.setExecutable(true, false)) {
+                        error("无法设置 CEF 文件执行权限: $name")
+                    }
                     written += copied
-                    manifest.append(name).append('\t').append(copied).append('\n')
+                    manifest.append(name).append('\t').append(copied)
+                    if (executable) manifest.append("\tx")
+                    manifest.append('\n')
                 }
                 Log.i(TAG, "CEF natives unpacked: ${written / 1024 / 1024} MB")
+            }
+        }
+        val rootPath = root.toPath()
+        for ((name, linkName, symbolic) in links) {
+            val link = rootPath.resolve(name).normalize()
+            require(link.startsWith(rootPath)) { "CEF 链接路径越界: $name" }
+            val destination = if (symbolic) link.parent.resolve(linkName).normalize()
+                else rootPath.resolve(linkName).normalize()
+            require(destination.startsWith(rootPath)) { "CEF 链接目标越界: $name" }
+            // No parent may itself be a link installed earlier in this loop.
+            var ancestor = link.parent
+            while (ancestor != rootPath) {
+                require(!Files.isSymbolicLink(ancestor)) { "CEF 链接父目录不安全: $name" }
+                ancestor = ancestor.parent
+            }
+            Files.createDirectories(link.parent)
+            if (symbolic) {
+                Files.createSymbolicLink(link, java.nio.file.Paths.get(linkName))
+                manifest.append("L\t").append(name).append('\t').append(linkName).append('\n')
+            } else {
+                require(Files.isRegularFile(destination, LinkOption.NOFOLLOW_LINKS)) {
+                    "CEF 硬链接目标不存在: $name"
+                }
+                Files.createLink(link, destination)
+                manifest.append(name).append('\t').append(Files.size(link)).append('\n')
             }
         }
         // 就绪标记 / 清单都写进临时目录，随后随重命名一起就位，保证「可见即完整」

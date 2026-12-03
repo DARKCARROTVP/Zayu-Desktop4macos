@@ -22,6 +22,9 @@ import javax.swing.filechooser.FileSystemView
  */
 object DesktopActions {
 
+    private fun isMac(): Boolean = System.getProperty("os.name", "").lowercase()
+        .let { it.contains("mac") || it.contains("darwin") }
+
     /** FOLDERID_Downloads 的 GUID（注册表兜底读取时使用） */
     private const val DOWNLOADS_FOLDER_GUID = "{374DE290-123F-4565-9164-39C4925E467B}"
 
@@ -73,7 +76,11 @@ object DesktopActions {
             if (ret != null && com.sun.jna.Pointer.nativeValue(ret.toPointer()) > 32L) return true
         }
         return runCatching {
-            ProcessBuilder("explorer.exe", "/select,", file.absolutePath).start()
+            when {
+                WindowsTitleBar.isWindows -> ProcessBuilder("explorer.exe", "/select,", file.absolutePath).start()
+                isMac() -> ProcessBuilder("/usr/bin/open", "-R", file.absolutePath).start()
+                else -> java.awt.Desktop.getDesktop().open(file.parentFile)
+            }
             true
         }.getOrDefault(false)
     }
@@ -83,7 +90,8 @@ object DesktopActions {
         val dir = File(path)
         if (!dir.isDirectory && !dir.mkdirs()) return false
         return runCatching {
-            ProcessBuilder("explorer.exe", dir.absolutePath).start()
+            if (isMac()) ProcessBuilder("/usr/bin/open", dir.absolutePath).start()
+            else java.awt.Desktop.getDesktop().open(dir)
             true
         }.getOrDefault(false)
     }
@@ -119,6 +127,15 @@ object DesktopActions {
      */
     fun restartApp(): Boolean {
         val exe = launcherExe() ?: return false
+        if (isMac()) {
+            // 参数经 argv 传递，不把可能含空格或 shell 字符的路径拼进命令文本。
+            return runCatching {
+                ProcessBuilder("/bin/sh", "-c", "sleep 2; exec \"\$1\"", "zayu-restart", exe.absolutePath)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                true
+            }.getOrDefault(false)
+        }
         return runCatching {
             // 用 cmd 延迟启动：本进程马上就会退出，必须等它把文件句柄都放掉。
             // 延迟用 ping 而不是 timeout —— timeout 在 stdin 被重定向时会直接报错退出（ProcessBuilder 默认就是管道）
@@ -169,7 +186,7 @@ object DesktopActions {
      *   即资源管理器同款「选择文件夹」对话框（WindowsFolderPicker），
      *   COM 不可用时回退 Swing JFileChooser。
      * Linux：使用 Swing JFileChooser（DIRECTORIES_ONLY 模式）。
-     * macOS：继续使用 AWT FileDialog（原生体验更好）。
+     * macOS：使用 Swing，避免 NSOpenPanel 与 CEF 的 AppKit 模态循环冲突。
      *
      * @return 选中目录绝对路径；取消返回 null
      */
@@ -177,20 +194,9 @@ object DesktopActions {
         val osName = System.getProperty("os.name", "").lowercase()
         val isMac = osName.contains("mac") || osName.contains("darwin")
 
-        if (isMac) {
-            val dialog = FileDialog(null as Frame?, "选择文件夹", FileDialog.LOAD)
-            dialog.isMultipleMode = false
-            System.setProperty("apple.awt.fileDialogForDirectories", "true")
-            dialog.isVisible = true
-            val dir = dialog.directory
-            val file = dialog.file
-            dialog.dispose()
-            return when {
-                dir == null -> null
-                file == null -> dir
-                else -> File(dir, file).absolutePath
-            }
-        }
+        // Native NSOpenPanel shares AppKit's modal loop with CEF and can hang here.
+        // Swing keeps directory selection in AWT and remains usable with the browser loaded.
+        if (isMac) return swingDirectoryChooser()
 
         if (WindowsTitleBar.isWindows) {
             return when (val r = WindowsFolderPicker.pick(defaultDownloadDir.takeIf { it.isDirectory }, "选择文件夹")) {
@@ -234,7 +240,7 @@ object DesktopActions {
         val osName = System.getProperty("os.name", "").lowercase()
         val isMac = osName.contains("mac") || osName.contains("darwin")
 
-        if (isMac) return awtPickFile("选择文件")
+        if (isMac) return swingFileChooser("选择文件", filters = filters)
 
         if (WindowsTitleBar.isWindows) {
             return when (val r = WindowsFilePicker.pickFile(
@@ -270,7 +276,7 @@ object DesktopActions {
         val osName = System.getProperty("os.name", "").lowercase()
         val isMac = osName.contains("mac") || osName.contains("darwin")
 
-        if (isMac) return awtSaveFile(defaultName, title)
+        if (isMac) return swingFileChooser(title, defaultName, filters, defaultExtension)
 
         if (WindowsTitleBar.isWindows) {
             return when (val r = WindowsFilePicker.saveFile(
@@ -283,6 +289,34 @@ object DesktopActions {
         }
 
         return awtSaveFile(defaultName, title)
+    }
+
+    private fun swingFileChooser(
+        title: String,
+        defaultName: String? = null,
+        filters: List<Pair<String, String>> = emptyList(),
+        defaultExtension: String? = null
+    ): String? {
+        val chooser = JFileChooser(defaultDownloadDir).apply {
+            dialogTitle = title
+            fileSelectionMode = JFileChooser.FILES_ONLY
+            if (defaultName != null) selectedFile = File(defaultDownloadDir, defaultName)
+            for ((label, pattern) in filters) {
+                val extensions = pattern.split(';').map { it.trim().removePrefix("*.") }
+                    .filter { it.isNotBlank() && '*' !in it }
+                if (extensions.isNotEmpty()) addChoosableFileFilter(
+                    javax.swing.filechooser.FileNameExtensionFilter(label, *extensions.toTypedArray())
+                )
+            }
+        }
+        val parent = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+        val result = if (defaultName == null) chooser.showOpenDialog(parent) else chooser.showSaveDialog(parent)
+        if (result != JFileChooser.APPROVE_OPTION) return null
+        var file = chooser.selectedFile ?: return null
+        if (defaultName != null && defaultExtension != null && file.extension.isEmpty()) {
+            file = File(file.parentFile, file.name + "." + defaultExtension.removePrefix("."))
+        }
+        return file.absolutePath
     }
 
     /** AWT 旧式文件选择对话框（Windows COM 不可用 / 非 Windows 回退） */
@@ -323,7 +357,7 @@ object DesktopActions {
 
         return when {
             // Windows：优先 Known Folder API，其次注册表，最后传统路径
-            os.contains("win") -> windowsDownloadDir() ?: fallback
+            os.startsWith("windows") -> windowsDownloadDir() ?: fallback
             // Linux：读 XDG 用户目录配置
             os.contains("linux") || os.contains("nix") -> xdgDownloadDir(home) ?: fallback
             // macOS：~/Downloads 即系统下载目录

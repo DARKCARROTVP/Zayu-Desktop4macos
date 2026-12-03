@@ -6,9 +6,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 下载期间阻止系统睡眠（Windows）：
+ * 下载期间阻止系统睡眠（Windows / macOS）：
  * kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)。
- * 该状态是线程本地属性，所有调用固定投递到同一线程执行，引用计数归零时解除。
+ * macOS 使用 caffeinate -i，并绑定当前进程；引用计数归零时解除。
+ * Windows 状态是线程本地属性，所有调用固定投递到同一线程执行。
  */
 object WindowsKeepAwake {
     private interface Kernel32 : StdCallLibrary {
@@ -23,13 +24,30 @@ object WindowsKeepAwake {
     private const val ES_SYSTEM_REQUIRED = 0x00000001
 
     /** 所有 SetThreadExecutionState 调用固定在此线程（状态线程本地，跨线程会失调） */
-    private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "zayu-keep-awake") }
+    private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "zayu-keep-awake").apply { isDaemon = true } }
     private val refs = AtomicInteger(0)
+    private var caffeinate: Process? = null
+    private val isMac = System.getProperty("os.name", "").lowercase()
+        .let { it.contains("mac") || it.contains("darwin") }
+
+    init {
+        Runtime.getRuntime().addShutdownHook(Thread { caffeinate?.destroy() })
+    }
 
     fun acquire() {
         if (refs.getAndIncrement() == 0) {
             executor.execute {
-                runCatching { Kernel32.INSTANCE.SetThreadExecutionState(ES_CONTINUOUS or ES_SYSTEM_REQUIRED) }
+                runCatching {
+                    when {
+                        WindowsTitleBar.isWindows -> Kernel32.INSTANCE.SetThreadExecutionState(ES_CONTINUOUS or ES_SYSTEM_REQUIRED)
+                        isMac -> {
+                            caffeinate = ProcessBuilder("/usr/bin/caffeinate", "-i", "-w", ProcessHandle.current().pid().toString())
+                                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                        }
+                        else -> Unit
+                    }
+                }.onFailure { Log.w("Zayu-Awake", "无法阻止系统睡眠：${it.message}") }
             }
         }
     }
@@ -38,7 +56,11 @@ object WindowsKeepAwake {
         if (refs.decrementAndGet() <= 0) {
             refs.set(0)
             executor.execute {
-                runCatching { Kernel32.INSTANCE.SetThreadExecutionState(ES_CONTINUOUS) }
+                runCatching {
+                    if (WindowsTitleBar.isWindows) Kernel32.INSTANCE.SetThreadExecutionState(ES_CONTINUOUS)
+                    caffeinate?.destroy()
+                    caffeinate = null
+                }
             }
         }
     }

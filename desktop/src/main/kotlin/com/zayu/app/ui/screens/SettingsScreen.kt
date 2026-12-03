@@ -331,8 +331,9 @@ fun SettingsScreen(
 
         SettingsItem(
             icon = Icons.Outlined.Notifications,
-            title = "通知中心下载进度",
-            description = if (showSpeed) "Windows 通知中心进度条 + 下载速度" else "Windows 通知中心仅显示进度条（隐藏速度）",
+            title = if (com.zayu.app.util.WindowsTitleBar.isWindows) "通知中心下载进度" else "下载进度在应用内显示",
+            description = if (!com.zayu.app.util.WindowsTitleBar.isWindows) "系统通知中心进度条为 Windows 专用；请在下载页查看实时进度"
+                else if (showSpeed) "Windows 通知中心进度条 + 下载速度" else "Windows 通知中心仅显示进度条（隐藏速度）",
             onClick = {
                 showSpeed = !showSpeed
                 settingsRepo.notificationShowSpeed = showSpeed

@@ -35,7 +35,11 @@ enum class DbEncryptionLevel(val id: String, val label: String) {
     STRICTEST("strictest", "严格");
 
     /** 该档位在当前系统上是否可用（严格档需要 SQLCipher 原生库，暂未支持） */
-    val isSupported: Boolean get() = this != STRICTEST
+    val isSupported: Boolean get() = when (this) {
+        STRICTEST -> false
+        STRICT -> System.getProperty("os.name", "").lowercase().startsWith("windows")
+        else -> true
+    }
 
     /** 密钥是否绑定本机（换机器后凭证将无法解密，需重新登录） */
     val isMachineBound: Boolean get() = this == NORMAL || this == STRICT
@@ -143,6 +147,10 @@ object DbKeyStore {
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, "${file.name}.tmp")
         tmp.writeBytes(content)
+        // POSIX 上仅当前用户可读写凭证主密钥。
+        runCatching {
+            Files.setPosixFilePermissions(tmp.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))
+        }
         // 读回验证：确保这把密钥确实能解开（写坏了就立刻发现，而不是下次启动才发现）
         if (level != DbEncryptionLevel.LOOSE) {
             val check = unwrap(String(tmp.readBytes(), Charsets.UTF_8), level)
@@ -212,17 +220,39 @@ object DbKeyStore {
         append(System.getProperty("os.arch").orEmpty()).append('|')
         append(
             machineGuid() ?: throw MachineFingerprintUnavailable(
-                "暂时读不到 MachineGuid，本次不做密钥解包（下次会重试）"
+                "暂时读不到本机标识，本次不做密钥解包（下次会重试）"
             )
         )
     }
 
-    /** Windows MachineGuid（HKLM\SOFTWARE\Microsoft\Cryptography），普通用户可读 */
-    private fun machineGuid(): String? = runCatching {
-        Advapi32Util.registryGetStringValue(
-            WinReg.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid"
-        ).takeIf { it.isNotBlank() }
-    }.getOrNull()
+    /** 稳定机器标识；读取失败时不切换到另一指纹，避免现有凭证失效。 */
+    private fun machineGuid(): String? = when {
+        isWindows() -> runCatching {
+            Advapi32Util.registryGetStringValue(
+                WinReg.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid"
+            ).takeIf { it.isNotBlank() }
+        }.getOrNull()
+        System.getProperty("os.name", "").lowercase().let { it.contains("mac") || it.contains("darwin") } ->
+            macMachineGuid
+        else -> runCatching {
+            File("/etc/machine-id").readText().trim().takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    private val macMachineGuid: String? by lazy {
+        runCatching {
+            val process = ProcessBuilder("/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice")
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                return@runCatching null
+            }
+            if (process.exitValue() != 0) return@runCatching null
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            Regex("\"IOPlatformUUID\"\\s*=\\s*\"([^\"]+)\"")
+                .find(output)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
 
     /** 较为严格档：Windows DPAPI（CryptProtectData，绑定当前登录用户） */
     private fun wrapDpapi(key: ByteArray): String {
@@ -238,5 +268,5 @@ object DbKeyStore {
     }
 
     private fun isWindows(): Boolean =
-        System.getProperty("os.name").orEmpty().lowercase().contains("win")
+        System.getProperty("os.name").orEmpty().lowercase().startsWith("windows")
 }

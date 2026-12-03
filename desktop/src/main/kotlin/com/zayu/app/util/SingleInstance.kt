@@ -59,7 +59,7 @@ object SingleInstance {
      * 找不到窗口（例如它正在启动 / 已最小化到托盘）时短暂重试几次。
      */
     fun focusExistingWindow() {
-        if (!System.getProperty("os.name", "").lowercase().contains("win")) return
+        if (!System.getProperty("os.name", "").lowercase().startsWith("windows")) return
         repeat(6) { attempt ->
             val hwnd = runCatching { User32.INSTANCE.FindWindow(null, WINDOW_TITLE) }.getOrNull()
             if (hwnd != null) {

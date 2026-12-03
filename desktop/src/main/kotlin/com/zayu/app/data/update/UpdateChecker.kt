@@ -12,17 +12,17 @@ import org.json.JSONObject
 
 /**
  * GitHub Release 更新检测。
- * 正式版通道（默认）：GET https://api.github.com/repos/tidain/Zayu-Desktop/releases/latest
+ * 正式版通道（默认）：GET https://api.github.com/repos/BingYan001/Zayu-Desktop/releases/latest
  * 预发布通道（设置页开启「接受预发布版更新」后）：GET .../releases
  */
 object UpdateChecker {
 
     private const val RELEASES_LATEST_URL =
-        "https://api.github.com/repos/tidain/Zayu-Desktop/releases/latest"
+        "https://api.github.com/repos/BingYan001/Zayu-Desktop/releases/latest"
 
     /** Release 列表（按发布时间倒序，含 Pre-release）：开启「接受预发布版更新」时用它取最新一条 */
     private const val RELEASES_LIST_URL =
-        "https://api.github.com/repos/tidain/Zayu-Desktop/releases"
+        "https://api.github.com/repos/BingYan001/Zayu-Desktop/releases"
 
     private const val TAG = "Zayu-Update"
 
@@ -45,6 +45,28 @@ object UpdateChecker {
 
     /** 把 GitHub release 直链转成镜像站直链：<prefix><原直链>；默认使用内置镜像前缀 */
     fun mirrorUrl(url: String, prefix: String = MIRROR_PREFIX): String = prefix + url
+
+    private fun isMac(): Boolean = System.getProperty("os.name", "").let {
+        it.contains("mac", true) || it.equals("Darwin", true)
+    }
+
+    /** 只提供当前操作系统和架构可安装的更新资产。 */
+    fun compatibleAssets(assets: List<Asset>): List<Asset> {
+        val os = System.getProperty("os.name", "")
+        return when {
+            os.startsWith("Windows", true) -> assets.filter {
+                it.name.endsWith(".exe", true) || it.name.endsWith(".zip", true)
+            }
+            isMac() -> assets.filter { asset ->
+                val name = asset.name.lowercase()
+                val arm = System.getProperty("os.arch", "").lowercase() in setOf("aarch64", "arm64")
+                val wrongArch = if (arm) name.contains("x64") || name.contains("x86_64") || name.contains("amd64")
+                    else name.contains("arm64") || name.contains("aarch64")
+                name.endsWith(".dmg") && !wrongArch
+            }
+            else -> emptyList()
+        }
+    }
 
     data class Asset(
         val name: String,
@@ -72,7 +94,8 @@ object UpdateChecker {
          * （老用户、过旧版本都不拦，避免把人锁死在没法升级的版本上）。
          */
         fun isMandatoryFor(currentVersion: String): Boolean {
-            if (!mandatory) return false
+            // 上游只提供 Windows 安装包时，Mac 不能被强制更新弹窗锁死。
+            if (!mandatory || compatibleAssets(assets).isEmpty()) return false
             val min = minMandatoryVersion?.trim()?.takeIf { it.isNotEmpty() } ?: return false
             return compareVersions(currentVersion, min) >= 0 &&
                 compareVersions(currentVersion, tagName) < 0
@@ -229,7 +252,7 @@ object UpdateChecker {
                 tagName = tag,
                 // 说明正文只在这一处清洗（更新弹窗读到的就是清洗后的那份，别再各清一遍）
                 body = cleanReleaseNotes(rawBody),
-                assets = assets,
+                assets = compatibleAssets(assets),
                 publishedAt = json.optString("published_at"),
                 prerelease = json.optBoolean("prerelease"),
                 mandatory = mandatory,

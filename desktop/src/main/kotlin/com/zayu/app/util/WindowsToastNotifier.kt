@@ -20,7 +20,7 @@ object WindowsToastNotifier {
     private const val AUMID = "Zayu.Desktop"
     private const val UPDATE_THROTTLE_MS = 1000L
 
-    private val isWindows = System.getProperty("os.name").lowercase().contains("win")
+    private val isWindows = System.getProperty("os.name").lowercase().startsWith("windows")
     /** 测试/无头环境可关闭通知交互（默认开启；不影响下载本身） */
     @Volatile
     var enabled: Boolean = true

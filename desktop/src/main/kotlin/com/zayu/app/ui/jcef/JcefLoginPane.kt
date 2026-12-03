@@ -352,6 +352,7 @@ fun AutoImportCookieButton(
     onSaved: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (!System.getProperty("os.name", "").startsWith("Windows", true)) return
     val scope = rememberCoroutineScope()
     var show by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }

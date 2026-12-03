@@ -118,7 +118,7 @@ fun EngineInstallPromptHost() {
         FadeAlertDialog(
             visible = true,
             onDismissRequest = { EngineInstallPrompt.dismiss() },
-            title = { Text("需要下载视频引擎（FFmpeg）吗？") },
+            title = { Text(if (FfplayManager.canAutoDownload()) "需要下载视频引擎（FFmpeg）吗？" else "未检测到视频引擎（FFmpeg）") },
             text = {
                 Column {
                     Text(
@@ -133,8 +133,9 @@ fun EngineInstallPromptHost() {
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "下载 FFmpeg 精简版（约 50–90MB）到本应用私有目录：只给本应用使用，" +
-                            "不会改动系统环境变量。",
+                        text = if (FfplayManager.canAutoDownload())
+                            "下载 FFmpeg 精简版（约 50–90MB）到本应用私有目录：只给本应用使用，不会改动系统环境变量。"
+                            else FfplayManager.installHelp(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -143,8 +144,8 @@ fun EngineInstallPromptHost() {
             confirmButton = {
                 Button(onClick = {
                     EngineInstallPrompt.dismiss()
-                    EngineInstallPrompt.startDownload(scope)
-                }) { Text("下载引擎") }
+                    if (FfplayManager.canAutoDownload()) EngineInstallPrompt.startDownload(scope)
+                }) { Text(if (FfplayManager.canAutoDownload()) "下载引擎" else "知道了") }
             },
             dismissButton = {
                 TextButton(onClick = { EngineInstallPrompt.dismiss() }) { Text("暂不") }

@@ -126,7 +126,9 @@ object FfmpegMuxer {
 
     /** 用同目录的 ffprobe 取视频总时长（微秒）；没有 ffprobe / 取不到返回 0 */
     private fun probeDurationUs(ffmpeg: File, video: File): Long {
-        val probe = File(ffmpeg.parentFile, "ffprobe.exe").takeIf { it.isFile } ?: return 0L
+        val name = if (FfplayManager.isWindows()) "ffprobe.exe" else "ffprobe"
+        val probe = File(ffmpeg.parentFile, name).takeIf { it.isFile && (FfplayManager.isWindows() || it.canExecute()) }
+            ?: return 0L
         return runCatching {
             val proc = ProcessBuilder(
                 probe.absolutePath,

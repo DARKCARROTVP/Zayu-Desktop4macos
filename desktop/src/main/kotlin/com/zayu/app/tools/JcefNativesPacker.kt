@@ -56,13 +56,16 @@ object JcefNativesPacker {
                                     // commons-compress 解析时会去掉 tar 里的 "./" 前缀，这里统一规范化
                                     val name = entryIn.name.removePrefix("./")
                                     if (!keep(name)) continue
-                                    val entryOut = TarArchiveEntry(name).apply {
+                                    // Framework bundles on macOS contain symlinks; keep their
+                                    // entry type and destination as well as executable modes.
+                                    val entryOut = TarArchiveEntry(name, entryIn.linkFlag).apply {
                                         mode = entryIn.mode
                                         modTime = entryIn.modTime
-                                        if (!entryIn.isDirectory) size = entryIn.size
+                                        linkName = entryIn.linkName
+                                        size = entryIn.size
                                     }
                                     tarOut.putArchiveEntry(entryOut)
-                                    if (!entryIn.isDirectory) {
+                                    if (entryIn.isFile) {
                                         tarIn.copyTo(tarOut, BUFFER_SIZE)
                                         files++
                                     }

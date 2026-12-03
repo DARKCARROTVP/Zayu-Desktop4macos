@@ -5,7 +5,7 @@ import com.sun.jna.platform.win32.WinReg
 import com.zayu.app.util.Log
 
 /**
- * Windows 系统代理解析：读取系统「Internet 选项」里配置的代理。
+ * 系统代理解析：Windows 读取「Internet 选项」，macOS 读取 scutil --proxy。
  *
  * 注册表位置：HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings
  * - ProxyEnable(DWORD)：1=启用，0=未启用（缺失视为未启用）
@@ -14,7 +14,7 @@ import com.zayu.app.util.Log
  * - AutoConfigURL(字符串)：PAC 自动配置脚本地址，本实现不支持
  *
  * 说明：
- * - 非 Windows 平台一律视为不可用，调用方按直连处理。
+ * - Windows / macOS 之外的平台视为不可用，调用方按直连处理。
  * - 绕过列表（ProxyOverride）与 PAC 均不生效；PAC 会明确写日志，不静默降级。
  * - 本解析只在应用启动 / 用户修改代理设置时执行一次；运行中系统代理发生变化不会自动跟随。
  */
@@ -38,20 +38,22 @@ object SystemProxy {
         /** 检测到 PAC 自动配置脚本，本实现不支持 → 直连 */
         data object PacUnsupported : Inspect
 
-        /** 非 Windows 平台或读取注册表失败 → 直连 */
+        /** 当前平台不可用或读取系统配置失败 → 直连 */
         data object Unavailable : Inspect
     }
 
     private val isWindows: Boolean
-        get() = System.getProperty("os.name", "").lowercase().contains("win")
+        get() = System.getProperty("os.name", "").lowercase().startsWith("windows")
 
     /**
      * 读取本机系统代理并解析。返回 [Inspect.Proxy] 表示可用，其余一律按直连处理。
      * 调用方据此装配全局代理；本函数只读一次注册表。
      */
     fun inspect(): Inspect {
+        val os = System.getProperty("os.name", "").lowercase()
+        if (os.contains("mac") || os.contains("darwin")) return inspectMac()
         if (!isWindows) {
-            Log.i(TAG, "非 Windows 平台，不支持系统代理，按直连处理")
+            Log.i(TAG, "当前平台不支持系统代理，按直连处理")
             return Inspect.Unavailable
         }
         val enable = readInt("ProxyEnable") ?: 0
@@ -155,6 +157,37 @@ object SystemProxy {
             // 无端口（或裸 IPv6）：用协议默认端口
             Inspect.Proxy(v, defaultPort)
         }
+    }
+
+    /** macOS 通过 scutil 读取当前网络服务的系统 HTTP(S) 代理。 */
+    private fun inspectMac(): Inspect = runCatching {
+        val process = ProcessBuilder("/usr/sbin/scutil", "--proxy")
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            return@runCatching Inspect.Unavailable
+        }
+        if (process.exitValue() != 0) return@runCatching Inspect.Unavailable
+        val values = process.inputStream.bufferedReader().useLines { lines ->
+            lines.mapNotNull { line ->
+                val colon = line.indexOf(':')
+                if (colon <= 0) null else line.substring(0, colon).trim() to line.substring(colon + 1).trim()
+            }.toMap()
+        }
+        if (values["ProxyAutoConfigEnable"] == "1" || values["ProxyAutoDiscoveryEnable"] == "1") {
+            Log.w(TAG, "检测到系统 PAC/自动发现代理，本应用暂不支持；可在设置中填写手动代理")
+            return@runCatching Inspect.PacUnsupported
+        }
+        for (scheme in listOf("HTTPS", "HTTP")) {
+            if (values["${scheme}Enable"] != "1") continue
+            val host = values["${scheme}Proxy"]?.takeIf { it.isNotBlank() } ?: continue
+            val port = values["${scheme}Port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: continue
+            return@runCatching Inspect.Proxy(host, port)
+        }
+        Inspect.Direct
+    }.getOrElse {
+        Log.w(TAG, "读取 macOS 系统代理失败：${it.message}")
+        Inspect.Unavailable
     }
 
     private fun readInt(name: String): Int? =

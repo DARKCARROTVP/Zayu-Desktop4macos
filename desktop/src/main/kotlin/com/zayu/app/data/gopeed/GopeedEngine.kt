@@ -63,7 +63,16 @@ object GopeedEngine {
 
     private const val TAG = "GopeedEngine"
     private const val DIR_NAME = "gopeed"
-    private const val EXE_NAME = "gopeed.exe"
+    private val isWindows = System.getProperty("os.name", "").startsWith("Windows", ignoreCase = true)
+    private val EXE_NAME = if (isWindows) "gopeed.exe" else "gopeed"
+
+    /** Gopeed 官方 release 的平台名。 */
+    fun platformName(): String = when {
+        isWindows -> "windows"
+        System.getProperty("os.name", "").let { it.contains("mac", true) || it.equals("Darwin", true) } -> "macos"
+        System.getProperty("os.name", "").contains("linux", true) -> "linux"
+        else -> throw IllegalStateException("当前系统没有受支持的 Gopeed 内核")
+    }
     private const val BIN_DIR_NAME = "bin"
 
     /** 引擎 HTTP 协议的默认 UA（与 gopeed 自带默认一致）：任务未自带 UA 时使用，避免空 UA 被 CDN 限速 */
@@ -128,7 +137,7 @@ object GopeedEngine {
 
     private fun pidFile(): File = File(engineDir(), "engine.pid")
 
-    fun isInstalled(): Boolean = exeFile().isFile
+    fun isInstalled(): Boolean = exeFile().let { it.isFile && (isWindows || it.canExecute()) }
 
     /** 内核体积（引擎页展示用） */
     fun kernelSize(): Long = exeFile().takeIf { it.isFile }?.length() ?: 0L
@@ -173,10 +182,13 @@ object GopeedEngine {
                 }
             }
             if (!found) {
-                throw IllegalStateException("压缩包里没有找到 $EXE_NAME（请使用 Gopeed 官方 windows-amd64 包）")
+                throw IllegalStateException("压缩包里没有找到 $EXE_NAME（请使用 Gopeed 官方 ${platformName()} 包）")
             }
         } else {
             archive.copyTo(target, overwrite = true)
+        }
+        if (!isWindows && !target.setExecutable(true, true) && !target.canExecute()) {
+            throw IllegalStateException("无法设置内核执行权限：${target.absolutePath}")
         }
         lastError = null
         _state.value = State.INSTALLED
